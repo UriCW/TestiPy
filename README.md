@@ -1,14 +1,12 @@
 # Testi Requesti - Mocking utils for pytest.
 Mock HTTP Responses by replying Responses from a capture file.
-patch python's `requests.get()`, to search in the capture instead of sending an http request.
-Currently only supports .har files, and patching requests.get
+Use `@patch_requests` to replay top-level `requests` calls from a HAR file.
+It supports GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS, as well as
+`requests.request(method, url)`. The first matching HTTP method and exact URL
+wins. Request bodies and headers are not used for matching. Include any query
+string in the captured URL. Separate `params` matching is not supported.
 
-# requests
-Requests mocked by replying packet captures in .har file format.
-I plan to implement .pcap files in the future if i find those necessary, 
-and possibly also scripts to craft responses. 
-
-**currently only the GET verb is implemented** and only match by the URL (headers are ignored) and returns the first packet matched.
+Calls through a separately created `requests.Session` are outside the decorator.
 
 ## To generate a HAR file
 

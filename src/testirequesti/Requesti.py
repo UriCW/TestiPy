@@ -1,6 +1,7 @@
 import requests
 import re
-import copy
+from functools import wraps
+from unittest.mock import patch
 import logging
 import json
 from . import Responsi
@@ -45,63 +46,40 @@ class Requesti():
         ]
         return matched
 
-    def mock_get(self, url, params=None, **kwargs):
-        """ Mock requests.get calls by replying matched responses from capture.
-
-        Arguments:
-            url: match against this url
-            params:
-                optional, containing these params
-                Not implemented
-        Returns:
-            A requests.Response object from capture
-        Raise:
-            ResourceWarning: If no matching packets found in capture.
-            NotImplementedError: Anything other than exact matching of URLs
-        """
-        if self.exact_urls and not params:
-            matched = [e for e in self.capture if e['request']['url'] == url]
-            if len(matched) == 1:
-                return Responsi(matched[0])
-            if len(matched) == 0:
-                raise Warning("No packets matched url {}".format(url))
-            if len(matched) > 1:
-                logging.debug(
-                    "request for {} matched multiple entries in the "
-                    "capture file, using first entry".format(url)
-                )
-                return Responsi(matched[0])
-        else:
+    def mock_request(self, method, url, params=None, **kwargs):
+        """Replay the first HAR entry matching the HTTP method and URL."""
+        if not self.exact_urls or params:
             raise NotImplementedError(
                 "Matching against parameters and non-exact urls not yet implemented"
             )
-        pass
+        method = method.upper()
+        matches = [
+            entry for entry in self.capture
+            if entry["request"]["url"] == url
+            and entry["request"].get("method", "GET").upper() == method
+        ]
+        if not matches:
+            raise Warning("No packets matched {} {}".format(method, url))
+        if len(matches) > 1:
+            logging.debug("Multiple entries for %s %s, using the first", method, url)
+        return Responsi(matches[0])
+
+    def mock_get(self, url, params=None, **kwargs):
+        return self.mock_request("GET", url, params=params, **kwargs)
 
     def inject_get_request(self, func):
-        """ Method override for requests.get to reply from capture instead of
-        shooting real http requests.
-        """
-        # Keep a copy of the original method
-        original_requests_get = copy.copy(requests.get)
+        """Keep the original GET-only decorator available."""
+        return patch.object(requests, "get", self.mock_get)(func)
 
-        def wrapper(*args,  **kwargs):
-            requests.get = self.mock_get
-            func()
-            # Restore original method
-            requests.get = original_requests_get
+    def inject_requests(self, func):
+        """Patch the common dispatcher and its public alias for one call."""
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            with patch.object(requests.api, "request", self.mock_request), \
+                    patch.object(requests, "request", self.mock_request):
+                return func(*args, **kwargs)
         return wrapper
 
 
 def patch_requests(func, capture_file):
-    """ Patch requests.get and requests.post
-    """
-    # Keep a copy of the original method
-    original_requests_get = copy.copy(requests.get)
-    requesti = Requesti(capture_file)
-
-    def wrapper(*args,  **kwargs):
-        requests.get = requesti.mock_get
-        func()
-        # Restore original method
-        requests.get = original_requests_get
-    return wrapper
+    return Requesti(capture_file).inject_requests(func)

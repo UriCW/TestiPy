@@ -6,8 +6,7 @@ class Responsi():
 
     def __init__(self, har_entry):
 
-        print(har_entry)
-        self.text = har_entry['response']['content']['text']
+        self.text = har_entry['response'].get('content', {}).get('text', '')
         headers = har_entry['response']['headers']
         # name/value list into key:value dict
         # Note: I might be dropping entries with duplicate names here???
